@@ -1,38 +1,30 @@
-# frontend
+# ExamGuard AI - Frontend
 
-This template should help get you started developing with Vue 3 in Vite.
+This is the frontend interface for the ExamGuard AI application. It is built using **Vue 3** and **Vite**, providing a fast and reactive user experience.
 
-## Recommended IDE Setup
+## Features
+- Vue 3 Composition API setup.
+- Vue Router for navigation.
+- Automatically proxies `/api` requests to the local backend during development.
+- Built-in connection check with the backend API on the home page.
 
-[VS Code](https://code.visualstudio.com/) + [Vue (Official)](https://marketplace.visualstudio.com/items?itemName=Vue.volar) (and disable Vetur).
+## Prerequisites
+- Node.js (v22 or newer recommended)
+- npm or yarn
 
-## Recommended Browser Setup
+## Getting Started
 
-- Chromium-based browsers (Chrome, Edge, Brave, etc.):
-  - [Vue.js devtools](https://chromewebstore.google.com/detail/vuejs-devtools/nhdogjmejiglipccpnnnanhbledajbpd)
-  - [Turn on Custom Object Formatter in Chrome DevTools](http://bit.ly/object-formatters)
-- Firefox:
-  - [Vue.js devtools](https://addons.mozilla.org/en-US/firefox/addon/vue-js-devtools/)
-  - [Turn on Custom Object Formatter in Firefox DevTools](https://fxdx.dev/firefox-devtools-custom-object-formatters/)
+1. **Install Dependencies**
+   Navigate to the `frontend` folder and run:
+   ```bash
+   npm install
+   ```
 
-## Customize configuration
+2. **Run the Development Server**
+   ```bash
+   npm run dev
+   ```
+   The application will start, typically at `http://localhost:5173`.
 
-See [Vite Configuration Reference](https://vite.dev/config/).
-
-## Project Setup
-
-```sh
-npm install
-```
-
-### Compile and Hot-Reload for Development
-
-```sh
-npm run dev
-```
-
-### Compile and Minify for Production
-
-```sh
-npm run build
-```
+## Architecture
+The frontend is configured to communicate with the FastAPI backend. During development, Vite's proxy (`vite.config.js`) forwards all `/api/*` traffic to `http://127.0.0.1:8000`, bypassing CORS issues and simplifying local testing.

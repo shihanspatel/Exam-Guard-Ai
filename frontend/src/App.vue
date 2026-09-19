@@ -1,6 +1,26 @@
 <script setup>
+import { ref, onMounted } from 'vue'
 import { RouterLink, RouterView } from 'vue-router'
 import HelloWorld from './components/HelloWorld.vue'
+
+const apiStatus = ref('Connecting to backend...')
+const apiMessage = ref('')
+
+onMounted(async () => {
+  try {
+    const response = await fetch('/api/status')
+    if (response.ok) {
+      const data = await response.json()
+      apiStatus.value = 'Connected ✅'
+      apiMessage.value = data.message
+    } else {
+      apiStatus.value = 'Failed to connect ❌'
+    }
+  } catch (error) {
+    apiStatus.value = 'Error: Backend is offline ❌'
+    console.error('API connection error:', error)
+  }
+})
 </script>
 
 <template>
@@ -9,6 +29,11 @@ import HelloWorld from './components/HelloWorld.vue'
 
     <div class="wrapper">
       <HelloWorld msg="You did it!" />
+
+      <div class="api-status">
+        <p><strong>Backend Status:</strong> {{ apiStatus }}</p>
+        <p v-if="apiMessage" class="api-msg">{{ apiMessage }}</p>
+      </div>
 
       <nav>
         <RouterLink to="/">Home</RouterLink>

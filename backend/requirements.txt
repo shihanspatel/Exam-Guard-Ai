@@ -1,0 +1,35 @@
+# ExamGuard AI
+# Python 3.11 recommended
+
+# YOLO
+ultralytics
+
+# Deep Learning
+torch
+torchvision
+#install this toch if you have gpu run this command in terminal
+#python -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
+
+# Computer Vision
+opencv-python
+numpy
+Pillow
+
+# Video processing
+av
+
+# Data / configuration
+PyYAML
+pandas
+
+# API / Backend
+fastapi
+uvicorn[standard]
+python-multipart
+
+# Utilities
+python-dotenv
+tqdm
+
+#fastapi
+fastapi
