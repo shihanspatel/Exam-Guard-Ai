@@ -37,3 +37,12 @@ This is the backend service for the ExamGuard AI application. It is built using 
 Once the server is running, you can access the automatically generated interactive API documentation at:
 - **Swagger UI**: `http://127.0.0.1:8000/docs`
 - **ReDoc**: `http://127.0.0.1:8000/redoc`
+
+## Model Training
+
+To train the YOLO object detection model using the prepared dataset, run the following command manually. The script uses the base `yolo11n.pt` model and the dataset configuration at `dataset/data.yaml`:
+
+```bash
+python train_model.py
+```
+*(Note: Training might take some time depending on your hardware.)*

@@ -1,3 +1,11 @@
 .venv
 models
 __pycache__
+dataset
+labels
+images
+project-1-at-2026-09-21-11-56-885be652
+runs
+model_output
+check.py
+image

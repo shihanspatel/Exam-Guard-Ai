@@ -1,52 +1,38 @@
+import os
 from ultralytics import YOLO
-import torch
 
-print("=" * 50)
-print("ExamGuard AI - YOLO GPU Test")
-print("=" * 50)
+def main():
+    # Load your custom trained model directly from where it was saved after training
+    model_path = os.path.join("models", "best.pt")
+    
+    if not os.path.exists(model_path):
+        print(f"[ERROR] Model file not found at {model_path}!")
+        return
 
-# Check GPU
-if torch.cuda.is_available():
-    device = 0
-    print("GPU detected:", torch.cuda.get_device_name(0))
-else:
-    device = "cpu"
-    print("GPU not detected. Using CPU.")
+    print(f"[INFO] Successfully loaded YOUR custom trained model from: {model_path}")
 
-# Load YOLO model
-# If yolo11n.pt is not present, Ultralytics downloads it automatically.
-print("\nLoading YOLO model...")
-model = YOLO("yolo11n.pt")
+    model = YOLO(model_path)
+    
+    # Path to test images
+    # test_images_dir = os.path.join("dataset", "test", "images")
+    test_images_dir = os.path.join("image")
+    output_dir = "model_output1"
+    
+    print(f"\n[INFO] Running predictions on images in: {test_images_dir}")
+    print(f"[INFO] Annotated images will be saved in: {output_dir}\n")
 
-print("Model loaded successfully!")
+    # Run prediction and save results with bounding boxes
+    # project="." and name="model_output" ensures it saves directly in backend/model_output
+    results = model.predict(
+        source=test_images_dir,
+        save=True,               # Save images with bounding boxes
+        project=".",             # Base project directory
+        name=output_dir,         # Output folder name
+        exist_ok=True,           # Overwrite or use the existing folder
+        conf=0.5                 # Minimum confidence threshold (50%)
+    )
+    
+    print(f"\n[INFO] Check complete! All highlighted images are saved in '{output_dir}'.")
 
-# Run detection
-print("\nRunning YOLO detection...")
-
-results = model.predict(
-    source="https://ultralytics.com/images/bus.jpg",
-    device=device,
-    conf=0.5,
-    save=True
-)
-
-print("\nDetection completed!")
-
-print("Device used:", device)
-
-if device == 0:
-    print("GPU used:", torch.cuda.get_device_name(0))
-
-print("\nDetected objects:")
-
-for result in results:
-    for box in result.boxes:
-        class_id = int(box.cls[0])
-        confidence = float(box.conf[0])
-
-        print(
-            f"Object: {model.names[class_id]} "
-            f"| Confidence: {confidence:.2f}"
-        )
-
-print("\nResult image has been saved by YOLO.")
+if __name__ == "__main__":
+    main()
