@@ -29,7 +29,7 @@ def main():
         project=".",             # Base project directory
         name=output_dir,         # Output folder name
         exist_ok=True,           # Overwrite or use the existing folder
-        conf=0.5                 # Minimum confidence threshold (50%)
+        conf=0.25                # Lowered threshold to see more detections
     )
     
     print(f"\n[INFO] Check complete! All highlighted images are saved in '{output_dir}'.")
