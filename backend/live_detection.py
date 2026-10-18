@@ -5,11 +5,23 @@ from ultralytics import YOLO
 def main():
     # Use absolute path to ensure the model is found
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    model_path = os.path.join(base_dir, "runs", "detect", "models", "trained_model", "weights", "best.pt")
+    candidate_paths = [
+        os.path.join(base_dir, "models", "trained_model", "weights", "best.pt"),
+        os.path.join(base_dir, "models", "best.pt"),
+        os.path.join(base_dir, "runs", "detect", "models", "trained_model", "weights", "best.pt"),
+    ]
     
-    if not os.path.exists(model_path):
-        print(f"[ERROR] Model file not found at {model_path}!")
-        print("Please make sure you have trained the model and saved it as best.pt")
+    model_path = None
+    for p in candidate_paths:
+        if os.path.exists(p):
+            model_path = p
+            break
+            
+    if not model_path:
+        print(f"[ERROR] Model file not found in any of:")
+        for p in candidate_paths:
+            print(f"  - {p}")
+        print("Please train the model first by running: python train_model.py")
         return
 
     print(f"[INFO] Successfully loaded model from: {model_path}")
@@ -32,8 +44,8 @@ def main():
             break
             
         # Run YOLO inference on the frame
-        # conf=0.5 makes detection stable by ignoring low-confidence guesses
-        results = model.predict(source=frame, conf=0.5, verbose=False)
+        # conf=0.22 ensures dense classroom students are properly detected
+        results = model.predict(source=frame, conf=0.22, iou=0.50, verbose=False)
         
         # Check if anything was detected in this frame
         for r in results:

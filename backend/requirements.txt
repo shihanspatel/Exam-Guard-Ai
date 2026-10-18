@@ -6,7 +6,7 @@ ultralytics
 
 # Deep Learning
 torch
-torchvision
+# torchvision
 #install this toch if you have gpu run this command in terminal
 #python -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
 
