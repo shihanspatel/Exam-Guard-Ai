@@ -10,3 +10,5 @@ model_output
 check.py
 image
 dataaset
+videos/
+video_output/
