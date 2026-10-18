@@ -125,7 +125,7 @@ def create_demo_video(output_path, images_dir="image", fps=10):
     return True
 
 
-def process_video(input_path, output_path, model, conf=0.22, iou=0.55, show_preview=True, alerts_only=False):
+def process_video(input_path, output_path, model, conf=0.18, iou=0.50, show_preview=True, alerts_only=False):
     cap = cv2.VideoCapture(input_path)
     if not cap.isOpened():
         print(f"[ERROR] Could not open input video: {input_path}")
@@ -169,9 +169,10 @@ def process_video(input_path, output_path, model, conf=0.22, iou=0.55, show_prev
             frame_idx += 1
             f_start = time.time()
             
-            # YOLO Inference
+            # YOLO Inference (imgsz=640 matches model training resolution for dense classroom detection)
             results = model.predict(
                 source=frame,
+                imgsz=640,
                 conf=conf,
                 iou=iou,
                 agnostic_nms=True,
@@ -243,8 +244,8 @@ def main():
     parser.add_argument("video_file", nargs="?", default="", help="Optional path to input .mp4 video file")
     parser.add_argument("-i", "--input", type=str, default="", help="Path to input .mp4 video file")
     parser.add_argument("-o", "--output", type=str, default="", help="Path to output labeled .mp4 video file")
-    parser.add_argument("--conf", type=float, default=0.22, help="Confidence threshold (default: 0.22)")
-    parser.add_argument("--iou", type=float, default=0.55, help="NMS IoU threshold (default: 0.55)")
+    parser.add_argument("--conf", type=float, default=0.18, help="Confidence threshold (default: 0.18)")
+    parser.add_argument("--iou", type=float, default=0.50, help="NMS IoU threshold (default: 0.50)")
     parser.add_argument("--no-show", action="store_true", help="Disable the live preview window (faster processing)")
     parser.add_argument("--alerts-only", action="store_true", help="Only highlight cheating/phones (hide normal boxes)")
     parser.add_argument("--create-demo", action="store_true", help="Create a sample input MP4 video from test images")
