@@ -31,3 +31,12 @@ app.include_router(router, prefix="/api")
 @app.get("/")
 async def root():
     return {"message": "Welcome to ExamGuard AI API", "status": "online"}
+
+
+if __name__ == "__main__":
+    import uvicorn
+    print("\n=======================================================")
+    print("   EXAMGUARD AI - UNIVERSITY EXAM CELL PROCTORING API   ")
+    print("   Streaming Live Labelled AI Video to Web Dashboard     ")
+    print("=======================================================")
+    uvicorn.run(app, host="0.0.0.0", port=8000)

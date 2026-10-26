@@ -258,61 +258,34 @@ async def get_proofs():
 
 
 def generate_mjpeg_stream(cam_id: int):
-    """Generates continuous MJPEG frames for browser streaming."""
-    config = load_camera_config()
-    cameras = config.get("cameras", [])
+    """
+    Generates continuous real-time AI-labelled MJPEG video frames with bounding boxes.
+    The exam cell operator sees live green (normal), red (phone), and amber (spying) detections.
+    """
+    idx = max(0, cam_id - 1)
     
-    src = None
-    cam_name = f"CAM 0{cam_id}"
-    for c in cameras:
-        if c.get("id") == cam_id:
-            src = c.get("source")
-            cam_name = c.get("name", cam_name)
-            break
-
-    if src is None:
-        src = cam_id - 1
-
-    if isinstance(src, str) and src.isdigit():
-        src = int(src)
-        
-    cap = cv2.VideoCapture(src)
-    
-    # If hardware camera not openable, check if user has demo video
-    if not cap.isOpened() and os.path.exists(DEMO_VIDEO):
-        cap = cv2.VideoCapture(DEMO_VIDEO)
-
     try:
-        while True:
-            if cap.isOpened():
-                success, frame = cap.read()
-                if not success:
-                    # If video file ended, loop it
-                    if isinstance(src, str) and os.path.exists(src):
-                        cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-                        time.sleep(0.04)
-                        continue
-                    else:
-                        time.sleep(0.1)
-                        continue
-                
-                # Resize and overlay branding
-                frame = cv2.resize(frame, (640, 360))
-                cv2.rectangle(frame, (0, 0), (640, 28), (20, 20, 25), -1)
-                cv2.putText(frame, f"LIVE: {cam_name}", (10, 19), cv2.FONT_HERSHEY_DUPLEX, 0.45, (0, 220, 255), 1)
-                cv2.putText(frame, datetime.now().strftime("%H:%M:%S"), (550, 19), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (200, 200, 200), 1)
+        from multi_camera_live import get_surveillance_engine
+        engine = get_surveillance_engine()
+    except Exception as e:
+        print(f"[WARN] Failed to get surveillance engine in stream: {e}")
+        engine = None
 
-                ret, buffer = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 75])
-                if ret:
-                    frame_bytes = buffer.tobytes()
-                    yield (b'--frame\r\n'
-                           b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
-                time.sleep(0.04)  # ~25 FPS
+    while True:
+        try:
+            if engine:
+                annotated = engine.get_annotated_frame(idx, width=640, height=360)
             else:
-                time.sleep(0.2)
-    finally:
-        if cap is not None:
-            cap.release()
+                annotated = np.zeros((360, 640, 3), dtype=np.uint8)
+                cv2.putText(annotated, f"CAM 0{cam_id} INITIALIZING...", (160, 180), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 200, 255), 1)
+
+            ret, buffer = cv2.imencode('.jpg', annotated, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            if ret:
+                yield (b'--frame\r\n'
+                       b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')
+            time.sleep(0.04)  # ~25 FPS streaming
+        except Exception as err:
+            time.sleep(0.08)
 
 
 @router.get("/stream/{cam_id}")
