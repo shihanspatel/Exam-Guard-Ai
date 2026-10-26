@@ -47,20 +47,24 @@ python train_model.py
 ```
 *(Note: Training might take some time depending on your hardware.)*
 
-## Raspberry Pi MP4 processing performance
+## Multi-Camera Live Surveillance (3 Cameras on Raspberry Pi 5)
 
-Run the MP4 processor from the `backend` directory:
+Run the real-time 3-camera monitoring system:
 
 ```bash
-python mp4_checker.py
+python multi_camera_live.py
 ```
 
-The Pi-friendly defaults use a 320-pixel inference size, run detection every
-second video frame, decode frames in a background worker, fuse the model
-layers, and automatically limit PyTorch/OpenCV thread contention. Confidence
-thresholds, class filtering, tracking, and incident logic are unchanged. No
-extra command-line settings are required.
+### Options & Features:
+- **Configure Cameras**: Edit [`camera_config.json`](file:///d:/SSIP/Exam-Guard-Ai/backend/camera_config.json) to set your USB camera indices (0, 1, 2) or RTSP / IP camera URLs.
+- **Demo Mode**: If testing on a laptop with only 1 camera, run demo mode to simulate all 3 feeds:
+  ```bash
+  python multi_camera_live.py --demo
+  ```
+- **Export to NCNN (3x Speedup on Pi 5)**:
+  ```bash
+  python multi_camera_live.py --export-ncnn
+  ```
+- **2x2 Command Center**: Displays 3 camera streams in real-time alongside a live Security Audit Desk with violation counts, student headcounts, and automatic evidence snapshot capture to the `incidents/` folder.
+- **Controls**: Press `q` to quit, `s` to manually capture a snapshot, `r` to reset the alert feed.
 
-`verbose=False` is also enabled for every inference call, so the console is not
-slowed by per-frame output. The output video remains at the original resolution
-even though YOLO processes a smaller input internally.
