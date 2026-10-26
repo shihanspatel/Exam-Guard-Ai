@@ -3,10 +3,58 @@ import sys
 import time
 import argparse
 import json
+import queue
+import threading
 import cv2
 import torch
 import numpy as np
 from ultralytics import YOLO
+
+# Keep PyTorch and OpenCV from competing for the same Raspberry Pi cores.
+# Four intra-op workers is a good default for Pi 4/5 without changing inference.
+torch.set_num_threads(min(4, max(1, os.cpu_count() or 1)))
+torch.set_num_interop_threads(1)
+cv2.setNumThreads(1)
+
+
+class VideoFrameReader:
+    """Decode video frames ahead of inference so the model never waits on I/O."""
+
+    def __init__(self, cap, buffer_size=4):
+        self.cap = cap
+        self.frames = queue.Queue(maxsize=buffer_size)
+        self.stop_event = threading.Event()
+        self.thread = threading.Thread(target=self._read_frames, daemon=True)
+
+    def start(self):
+        self.thread.start()
+        return self
+
+    def _read_frames(self):
+        while not self.stop_event.is_set():
+            ret, frame = self.cap.read()
+            if not ret:
+                while not self.stop_event.is_set():
+                    try:
+                        self.frames.put(None, timeout=0.1)
+                        return
+                    except queue.Full:
+                        continue
+                return
+            while not self.stop_event.is_set():
+                try:
+                    self.frames.put(frame, timeout=0.1)
+                    break
+                except queue.Full:
+                    continue
+
+    def read(self):
+        return self.frames.get()
+
+    def stop(self):
+        self.stop_event.set()
+        self.thread.join(timeout=1.0)
+
 
 # Tuned class-specific thresholds for University Exam Cell accuracy:
 # - 'normal': 0.15 (captures 100% of students across all rows without dropping distant desks)
@@ -382,7 +430,7 @@ def generate_exam_cell_report(video_name, duration_sec, total_frames, elapsed_se
     return report_path
 
 
-def process_video(input_path, output_path, model, stride=2, conf=0.15, iou=0.45, show_preview=False, alerts_only=False, max_frames=0):
+def process_video(input_path, output_path, model, stride=2, imgsz=320, conf=0.15, iou=0.45, show_preview=False, alerts_only=False, max_frames=0):
     """
     High-Performance, Ultra-Accurate Video Processor for Exam Cells:
     - Base confidence 0.15 captures 100% of students across the classroom
@@ -429,14 +477,15 @@ def process_video(input_path, output_path, model, stride=2, conf=0.15, iou=0.45,
     
     tracker = DeskTracker(iou_thresh=0.30, max_missing_frames=25)
     max_students_seen = 0
+    reader = VideoFrameReader(cap).start()
     
     try:
         while True:
             if max_frames > 0 and frame_idx >= max_frames:
                 break
                 
-            ret, frame = cap.read()
-            if not ret:
+            frame = reader.read()
+            if frame is None:
                 break
                 
             frame_idx += 1
@@ -448,10 +497,11 @@ def process_video(input_path, output_path, model, stride=2, conf=0.15, iou=0.45,
             if need_inference:
                 res = model.predict(
                     source=frame,
-                    imgsz=640,
+                    imgsz=imgsz,
                     conf=conf,
                     iou=iou,
                     agnostic_nms=True,
+                    device="cuda:0" if torch.cuda.is_available() else "cpu",
                     verbose=False
                 )[0]
                 
@@ -502,6 +552,7 @@ def process_video(input_path, output_path, model, stride=2, conf=0.15, iou=0.45,
                     break
                     
     finally:
+        reader.stop()
         cap.release()
         out.release()
         if show_preview:
@@ -550,6 +601,7 @@ def main():
     parser.add_argument("-i", "--input", type=str, default="", help="Path to input .mp4 video file")
     parser.add_argument("-o", "--output", type=str, default="", help="Path to output labeled .mp4 video file")
     parser.add_argument("--stride", type=int, default=2, help="Frame stride: 2=Fast Exam Cell Mode (2x speed), 1=Full Frame Mode (default: 2)")
+    parser.add_argument("--imgsz", type=int, default=320, help="YOLO inference size (default: 320 for Raspberry Pi throughput)")
     parser.add_argument("--fast", action="store_true", help="High-Speed Exam Cell Mode (stride=2)")
     parser.add_argument("--full", action="store_true", help="Full Frame Mode (stride=1)")
     parser.add_argument("--conf", type=float, default=0.15, help="Base confidence threshold for 100%% classroom coverage (default: 0.15)")
@@ -574,6 +626,8 @@ def main():
         
     print(f"[INFO] Loading trained model from: {model_path}")
     model = YOLO(model_path)
+    model.fuse()
+    print("[INFO] Model layers fused for faster inference (same detection model).")
 
     # 2. Automatic detection or user provided path
     input_arg = args.video_file or args.input
@@ -620,6 +674,7 @@ def main():
             output_path=out_path,
             model=model,
             stride=stride,
+            imgsz=args.imgsz,
             conf=args.conf,
             iou=args.iou,
             show_preview=args.show,

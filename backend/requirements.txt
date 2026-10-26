@@ -10,6 +10,14 @@ torch
 #install this toch if you have gpu run this command in terminal
 #python -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
 
+# for rasberrypi here is the requiremtns just copy and paste in terminal
+#  pip install torch torchvision torchaudio
+# -------------------
+# after pesting the above command then please paste the below command in terminal
+# python -c "import torch, torchvision; print('Torch:', torch.__version__); print('Torchvision:', torchvision.__version__); print('CUDA:', torch.cuda.is_available())"
+
+# if output is ture the you have gpu if false then you have cpu
+
 # Computer Vision
 opencv-python
 numpy

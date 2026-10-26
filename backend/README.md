@@ -46,3 +46,21 @@ To train the YOLO object detection model using the prepared dataset, run the fol
 python train_model.py
 ```
 *(Note: Training might take some time depending on your hardware.)*
+
+## Raspberry Pi MP4 processing performance
+
+Run the MP4 processor from the `backend` directory:
+
+```bash
+python mp4_checker.py
+```
+
+The Pi-friendly defaults use a 320-pixel inference size, run detection every
+second video frame, decode frames in a background worker, fuse the model
+layers, and automatically limit PyTorch/OpenCV thread contention. Confidence
+thresholds, class filtering, tracking, and incident logic are unchanged. No
+extra command-line settings are required.
+
+`verbose=False` is also enabled for every inference call, so the console is not
+slowed by per-frame output. The output video remains at the original resolution
+even though YOLO processes a smaller input internally.
