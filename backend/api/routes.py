@@ -19,11 +19,18 @@ INCIDENTS_DIR = os.path.join(BASE_DIR, "incidents")
 VIDEOS_DIR = os.path.join(BASE_DIR, "videos")
 DEMO_VIDEO = os.path.join(VIDEOS_DIR, "WIN_20261006_09_31_31_Pro.mp4")
 
-# Load model path
-candidate_paths = [
-    os.path.join(BASE_DIR, "models", "best.pt"),
-    os.path.join(BASE_DIR, "models", "yolo11n.pt"),
-]
+# Smart model path selection
+import torch
+if torch.cuda.is_available():
+    candidate_paths = [
+        os.path.join(BASE_DIR, "models", "best.pt"),
+        os.path.join(BASE_DIR, "models", "best_ncnn_model"),
+    ]
+else:
+    candidate_paths = [
+        os.path.join(BASE_DIR, "models", "best_ncnn_model"),
+        os.path.join(BASE_DIR, "models", "best.pt"),
+    ]
 MODEL_PATH = None
 for p in candidate_paths:
     if os.path.exists(p):
@@ -50,7 +57,7 @@ def load_camera_config():
         except Exception:
             pass
     return {
-        "model_path": "models/best.pt",
+        "model_path": "models/best_ncnn_model",
         "cameras": [
             {"id": 1, "name": "CAM 01 - FRONT HALL", "source": 0},
             {"id": 2, "name": "CAM 02 - SIDE AISLE", "source": 1},

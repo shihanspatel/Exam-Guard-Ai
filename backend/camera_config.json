@@ -1,8 +1,8 @@
 {
-  "model_path": "models/best.pt",
+  "model_path": "models/best_ncnn_model",
   "imgsz": 416,
-  "conf_threshold": 0.22,
-  "iou_threshold": 0.50,
+  "conf_threshold": 0.10,
+  "iou_threshold": 0.60,
   "cameras": [
     {
       "id": 1,

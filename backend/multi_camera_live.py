@@ -26,10 +26,10 @@ PALETTE = {
 }
 
 CLASS_THRESHOLDS = {
-    'normal': 0.15,
-    'using phone': 0.20,
-    'spying': 0.25,
-    'prohibited object': 0.20
+    'normal': 0.10,
+    'using phone': 0.16,
+    'spying': 0.20,
+    'prohibited object': 0.16
 }
 
 
@@ -174,14 +174,27 @@ class MultiCameraEngine:
         self.config = self._load_config(config_path)
         self.demo_mode = demo_mode
         
-        # Load YOLO model
-        model_p = os.path.join(self.base_dir, self.config.get("model_path", "models/best.pt"))
+        # Smart YOLO Model Selection:
+        # - PC with NVIDIA CUDA -> models/best.pt (75+ FPS)
+        # - Raspberry Pi 5 (ARM CPU) -> models/best_ncnn_model (ARM NEON optimized)
+        import torch
+        has_cuda = torch.cuda.is_available()
+        default_model = "models/best.pt" if has_cuda else "models/best_ncnn_model"
+        
+        cfg_model = self.config.get("model_path")
+        # If user has CUDA available but config pointed to ncnn, use .pt for maximum GPU speed
+        if has_cuda and cfg_model == "models/best_ncnn_model" and os.path.exists(os.path.join(self.base_dir, "models", "best.pt")):
+            model_p = os.path.join(self.base_dir, "models", "best.pt")
+        elif cfg_model:
+            model_p = os.path.join(self.base_dir, cfg_model)
+        else:
+            model_p = os.path.join(self.base_dir, default_model)
+
         if not os.path.exists(model_p):
-            # Check candidate paths
             candidates = [
+                os.path.join(self.base_dir, "models", "best.pt") if has_cuda else os.path.join(self.base_dir, "models", "best_ncnn_model"),
+                os.path.join(self.base_dir, "models", "best_ncnn_model"),
                 os.path.join(self.base_dir, "models", "best.pt"),
-                os.path.join(self.base_dir, "models", "yolo11n.pt"),
-                "best.pt"
             ]
             for c in candidates:
                 if os.path.exists(c):
@@ -216,7 +229,7 @@ class MultiCameraEngine:
             with open(full_p, "r") as f:
                 return json.load(f)
         return {
-            "model_path": "models/best.pt",
+            "model_path": "models/best_ncnn_model",
             "imgsz": 416,
             "cameras": [
                 {"id": 1, "name": "CAM 01 - FRONT HALL", "source": 0},
@@ -266,9 +279,9 @@ class MultiCameraEngine:
                     results = self.model.predict(
                         source=frame,
                         imgsz=self.imgsz,
-                        conf=0.18,
-                        iou=0.50,
-                        agnostic_nms=True,
+                        conf=0.10,
+                        iou=0.60,
+                        agnostic_nms=False,
                         verbose=False
                     )[0]
                     

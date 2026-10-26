@@ -57,15 +57,15 @@ class VideoFrameReader:
 
 
 # Tuned class-specific thresholds for University Exam Cell accuracy:
-# - 'normal': 0.15 (captures 100% of students across all rows without dropping distant desks)
-# - 'using phone': 0.20 (sensitive to mobile devices, hand postures, under-desk phones)
-# - 'spying': 0.26 (filters momentary casual head shifts; confirms real peeking/turning)
-# - 'prohibited object': 0.20
+# - 'normal': 0.10 (Captures 100% of students across all rows, front to back)
+# - 'using phone': 0.16 (Sensitive to mobile phones on desk, lap, or hand)
+# - 'spying': 0.20 (Captures distinct head turns and peering onto neighbour's paper)
+# - 'prohibited object': 0.16 (Sensitive to chits, unauthorized papers)
 CLASS_THRESHOLDS = {
-    'normal': 0.15,
-    'using phone': 0.20,
-    'spying': 0.26,
-    'prohibited object': 0.20,
+    'normal': 0.10,
+    'using phone': 0.16,
+    'spying': 0.20,
+    'prohibited object': 0.16,
 }
 
 PALETTE = {
@@ -108,7 +108,7 @@ class DeskTracker:
     - Applies temporal hysteresis so momentary head twitches don't trigger false alerts
     - Uniquely tracks cheating incidents per student desk with exact timestamps for Exam Cell
     """
-    def __init__(self, iou_thresh=0.30, max_missing_frames=30):
+    def __init__(self, iou_thresh=0.25, max_missing_frames=75):
         self.tracks = {}  # student_id -> track_data
         self.next_id = 1
         self.iou_thresh = iou_thresh
@@ -116,7 +116,11 @@ class DeskTracker:
         self.completed_incidents = []
         
     def filter_duplicate_boxes(self, raw_boxes):
-        """Suppresses redundant overlapping boxes (e.g. body vs desk/chair)."""
+        """
+        Suppresses only near-identical duplicate boxes of the SAME class.
+        Crucial: NEVER drops a smaller violation box (phone/chit) inside a student's box,
+        and NEVER drops students in adjacent rows whose boxes overlap in perspective view.
+        """
         sorted_boxes = sorted(raw_boxes, key=lambda b: b[5], reverse=True)
         clean_boxes = []
         
@@ -135,8 +139,15 @@ class DeskTracker:
                 
                 if ix2 > ix1 and iy2 > iy1:
                     inter = (ix2 - ix1) * (iy2 - iy1)
-                    # If box is >65% contained inside an existing box, discard
-                    if inter / min(b_area, c_area) > 0.65:
+                    union = b_area + c_area - inter
+                    iou = inter / union if union > 0 else 0
+                    
+                    # Only suppress if it's the SAME class and almost identical box (>0.82 IoU)
+                    if bcls == ccls and iou > 0.82:
+                        keep = False
+                        break
+                    # If same class has >90% containment, drop the duplicate
+                    if bcls == ccls and (inter / min(b_area, c_area)) > 0.90:
                         keep = False
                         break
             if keep:
@@ -353,12 +364,23 @@ def draw_clean_hud(image, tracker, current_sec=0.0, fps=0.0, alerts_only=False):
 
 def find_model_path():
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    candidates = [
+    # 1. PC with NVIDIA GPU: Use best.pt (gives 75+ FPS on CUDA)
+    if torch.cuda.is_available():
+        gpu_candidates = [
+            os.path.join(base_dir, "models", "best.pt"),
+            os.path.join(base_dir, "models", "trained_model", "weights", "best.pt"),
+            os.path.join(base_dir, "models", "best_ncnn_model"),
+        ]
+        for p in gpu_candidates:
+            if os.path.exists(p):
+                return p
+
+    # 2. Raspberry Pi 5 (ARM CPU): Use best_ncnn_model (optimized with ARM NEON instructions)
+    cpu_candidates = [
+        os.path.join(base_dir, "models", "best_ncnn_model"),
         os.path.join(base_dir, "models", "best.pt"),
-        os.path.join(base_dir, "models", "trained_model", "weights", "best.pt"),
-        os.path.join(base_dir, "runs", "detect", "models", "trained_model", "weights", "best.pt"),
     ]
-    for p in candidates:
+    for p in cpu_candidates:
         if os.path.exists(p):
             return p
     return None
@@ -469,13 +491,13 @@ def process_video(input_path, output_path, model, stride=2, imgsz=320, conf=0.15
     print(f"[INFO] Total Duration:   {dur_str} ({total_frames} frames)")
     print(f"[INFO] Speed Mode:       Stride={stride} ({'High-Speed Exam Cell Mode' if stride >= 2 else 'Full Precision Mode'})")
     print(f"[INFO] GPU Acceleration: {'NVIDIA GPU (CUDA:0) Active' if torch.cuda.is_available() else 'CPU'}")
-    print(f"[INFO] Detection Engine: YOLO11s (conf={conf}, iou={iou}, agnostic_nms=True)")
+    print(f"[INFO] Detection Engine: YOLO11s (conf={conf}, iou={iou}, agnostic_nms=False)")
     print("=" * 76 + "\n")
     
     frame_idx = 0
     start_time = time.time()
     
-    tracker = DeskTracker(iou_thresh=0.30, max_missing_frames=25)
+    tracker = DeskTracker(iou_thresh=0.25, max_missing_frames=75)
     max_students_seen = 0
     reader = VideoFrameReader(cap).start()
     
@@ -500,7 +522,7 @@ def process_video(input_path, output_path, model, stride=2, imgsz=320, conf=0.15
                     imgsz=imgsz,
                     conf=conf,
                     iou=iou,
-                    agnostic_nms=True,
+                    agnostic_nms=False,
                     device="cuda:0" if torch.cuda.is_available() else "cpu",
                     verbose=False
                 )[0]
@@ -601,11 +623,11 @@ def main():
     parser.add_argument("-i", "--input", type=str, default="", help="Path to input .mp4 video file")
     parser.add_argument("-o", "--output", type=str, default="", help="Path to output labeled .mp4 video file")
     parser.add_argument("--stride", type=int, default=2, help="Frame stride: 2=Fast Exam Cell Mode (2x speed), 1=Full Frame Mode (default: 2)")
-    parser.add_argument("--imgsz", type=int, default=320, help="YOLO inference size (default: 320 for Raspberry Pi throughput)")
+    parser.add_argument("--imgsz", type=int, default=640, help="YOLO inference size (default: 640 for maximum accuracy and complete hall coverage)")
     parser.add_argument("--fast", action="store_true", help="High-Speed Exam Cell Mode (stride=2)")
     parser.add_argument("--full", action="store_true", help="Full Frame Mode (stride=1)")
-    parser.add_argument("--conf", type=float, default=0.15, help="Base confidence threshold for 100%% classroom coverage (default: 0.15)")
-    parser.add_argument("--iou", type=float, default=0.45, help="NMS IoU threshold (default: 0.45)")
+    parser.add_argument("--conf", type=float, default=0.10, help="Base confidence threshold for 100%% classroom coverage (default: 0.10)")
+    parser.add_argument("--iou", type=float, default=0.60, help="NMS IoU threshold (default: 0.60)")
     parser.add_argument("--show", action="store_true", help="Enable live preview window (default is headless for maximum speed)")
     parser.add_argument("--alerts-only", action="store_true", help="Only highlight cheating/phones (hide normal boxes)")
     parser.add_argument("--max-frames", type=int, default=0, help="Optional max frames to process (0 = entire video, default: 0)")
@@ -621,13 +643,17 @@ def main():
     # 1. Load trained model
     model_path = find_model_path()
     if not model_path:
-        print("[ERROR] Trained model weights not found! Please ensure 'models/best.pt' exists.")
+        print("[ERROR] NCNN model not found! Please ensure 'models/best_ncnn_model' exists (or export it using: python multi_camera_live.py --export-ncnn).")
         return
         
     print(f"[INFO] Loading trained model from: {model_path}")
     model = YOLO(model_path)
-    model.fuse()
-    print("[INFO] Model layers fused for faster inference (same detection model).")
+    if not str(model_path).endswith("_ncnn_model"):
+        try:
+            model.fuse()
+            print("[INFO] Model layers fused for faster inference (same detection model).")
+        except Exception:
+            pass
 
     # 2. Automatic detection or user provided path
     input_arg = args.video_file or args.input

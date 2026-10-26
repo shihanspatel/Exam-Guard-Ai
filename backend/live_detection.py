@@ -86,9 +86,10 @@ def draw_clean_hud(image, result, model_names, alerts_only=False):
 def main():
     base_dir = os.path.dirname(os.path.abspath(__file__))
     candidate_paths = [
-        os.path.join(base_dir, "models", "best.pt"),
-        os.path.join(base_dir, "models", "trained_model", "weights", "best.pt"),
-        os.path.join(base_dir, "runs", "detect", "models", "trained_model", "weights", "best.pt"),
+        os.path.join(base_dir, "models", "best_ncnn_model"),
+        # os.path.join(base_dir, "models", "best.pt"),  # Commented out: .pt is slow on Pi 5 CPU
+        # os.path.join(base_dir, "models", "trained_model", "weights", "best.pt"),
+        # os.path.join(base_dir, "runs", "detect", "models", "trained_model", "weights", "best.pt"),
     ]
     
     model_path = None
