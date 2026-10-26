@@ -33,10 +33,38 @@ async def root():
     return {"message": "Welcome to ExamGuard AI API", "status": "online"}
 
 
+@app.on_event("shutdown")
+def on_shutdown():
+    from api.routes import shutdown_server
+    shutdown_server()
+
+
 if __name__ == "__main__":
     import uvicorn
+    import sys
+    import signal
+    from api.routes import shutdown_server
+
+    def handle_exit(sig=None, frame=None):
+        print("\n[INFO] Ctrl+C received. Stopping ExamGuard AI immediately...")
+        shutdown_server()
+        sys.exit(0)
+
+    try:
+        signal.signal(signal.SIGINT, handle_exit)
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, handle_exit)
+    except Exception:
+        pass
+
     print("\n=======================================================")
     print("   EXAMGUARD AI - UNIVERSITY EXAM CELL PROCTORING API   ")
     print("   Streaming Live Labelled AI Video to Web Dashboard     ")
     print("=======================================================")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+
+    try:
+        config = uvicorn.Config(app=app, host="0.0.0.0", port=8000, loop="asyncio")
+        server = uvicorn.Server(config)
+        server.run()
+    except (KeyboardInterrupt, SystemExit):
+        handle_exit()

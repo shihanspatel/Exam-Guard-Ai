@@ -33,6 +33,20 @@ CLASS_THRESHOLDS = {
 }
 
 
+def is_rtsp_reachable(rtsp_url, timeout=0.5):
+    """Fast non-blocking socket check to verify camera is online before OpenCV blocks on FFmpeg."""
+    try:
+        clean = str(rtsp_url).split("//")[-1].split("/")[0]
+        if "@" in clean:
+            clean = clean.split("@")[-1]
+        host, port = clean.split(":") if ":" in clean else (clean, 554)
+        import socket
+        with socket.create_connection((host, int(port)), timeout=timeout):
+            return True
+    except Exception:
+        return False
+
+
 class ThreadedCamera:
     """
     Zero-latency threaded video stream reader.
@@ -62,7 +76,14 @@ class ThreadedCamera:
                 source_val = int(self.src)
             else:
                 source_val = self.src
-                
+
+            # If RTSP source, do not let FFmpeg block for 30s if IP is unreachable
+            if isinstance(source_val, str) and source_val.startswith("rtsp://"):
+                if not is_rtsp_reachable(source_val, timeout=0.5):
+                    self.grabbed = False
+                    self.frame = None
+                    return
+                    
             self.cap = cv2.VideoCapture(source_val)
             if self.cap.isOpened():
                 self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)

@@ -4,7 +4,7 @@ import json
 import glob
 from typing import List, Union
 from datetime import datetime
-from fastapi import APIRouter, HTTPException, Query, Body
+from fastapi import APIRouter, HTTPException, Query, Body, Request
 from fastapi.responses import StreamingResponse, JSONResponse
 from pydantic import BaseModel
 import torch
@@ -12,6 +12,20 @@ import cv2
 import numpy as np
 
 router = APIRouter()
+
+is_server_running = True
+
+def shutdown_server():
+    global is_server_running
+    is_server_running = False
+    try:
+        from multi_camera_live import _global_engine
+        if _global_engine:
+            _global_engine.running = False
+            for cam in _global_engine.cameras:
+                cam.stop()
+    except Exception:
+        pass
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_PATH = os.path.join(BASE_DIR, "camera_config.json")
@@ -83,10 +97,29 @@ async def get_status():
     }
 
 
-def check_source_status(src):
-    """Quick check whether camera source is available or offline."""
+def is_rtsp_reachable(rtsp_url, timeout=0.4):
+    """Fast non-blocking socket check to verify camera is online before OpenCV blocks on FFmpeg."""
     try:
-        val = int(src) if isinstance(src, str) and src.isdigit() else src
+        clean = str(rtsp_url).split("//")[-1].split("/")[0]
+        if "@" in clean:
+            clean = clean.split("@")[-1]
+        host, port = clean.split(":") if ":" in clean else (clean, 554)
+        import socket
+        with socket.create_connection((host, int(port)), timeout=timeout):
+            return True
+    except Exception:
+        return False
+
+
+def check_source_status(src):
+    """Quick non-blocking check whether camera source is available or offline."""
+    if not src:
+        return "OFFLINE"
+    src_str = str(src)
+    if src_str.startswith("rtsp://"):
+        return "ONLINE" if is_rtsp_reachable(src_str, timeout=0.3) else "OFFLINE"
+    try:
+        val = int(src) if src_str.isdigit() else src
         cap = cv2.VideoCapture(val)
         if not cap.isOpened():
             return "OFFLINE"
@@ -271,7 +304,7 @@ def generate_mjpeg_stream(cam_id: int):
         print(f"[WARN] Failed to get surveillance engine in stream: {e}")
         engine = None
 
-    while True:
+    while is_server_running:
         try:
             if engine:
                 annotated = engine.get_annotated_frame(idx, width=640, height=360)
@@ -289,8 +322,14 @@ def generate_mjpeg_stream(cam_id: int):
 
 
 @router.get("/stream/{cam_id}")
-async def get_stream(cam_id: int):
+async def get_stream(cam_id: int, request: Request):
+    async def stream_wrapper():
+        for frame in generate_mjpeg_stream(cam_id):
+            if not is_server_running or await request.is_disconnected():
+                break
+            yield frame
+
     return StreamingResponse(
-        generate_mjpeg_stream(cam_id),
+        stream_wrapper(),
         media_type="multipart/x-mixed-replace; boundary=frame"
     )
