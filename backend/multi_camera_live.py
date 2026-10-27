@@ -83,8 +83,9 @@ class ThreadedCamera:
                     self.grabbed = False
                     self.frame = None
                     return
-                    
-            self.cap = cv2.VideoCapture(source_val)
+                self.cap = cv2.VideoCapture(source_val, cv2.CAP_FFMPEG)
+            else:
+                self.cap = cv2.VideoCapture(source_val)
             if self.cap.isOpened():
                 self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
                 self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
