@@ -6,6 +6,11 @@ const route = useRoute()
 const currentTime = ref('')
 const isSoundEnabled = ref(true)
 const backendConnected = ref(false)
+const isTheaterMode = ref(false)
+
+const handleTheaterToggle = () => {
+  isTheaterMode.value = !isTheaterMode.value
+}
 
 const updateTime = () => {
   const now = new Date()
@@ -17,10 +22,12 @@ onMounted(() => {
   updateTime()
   timer = setInterval(updateTime, 1000)
   checkBackend()
+  window.addEventListener('toggle-theater', handleTheaterToggle)
 })
 
 onUnmounted(() => {
   if (timer) clearInterval(timer)
+  window.removeEventListener('toggle-theater', handleTheaterToggle)
 })
 
 const checkBackend = async () => {
@@ -50,7 +57,13 @@ const pageTitle = computed(() => {
 </script>
 
 <template>
-  <div class="portal-layout">
+  <div 
+    class="portal-layout" 
+    :class="{ 
+      'cameras-mode': route.path === '/cameras', 
+      'theater-mode': isTheaterMode && route.path === '/cameras' 
+    }"
+  >
     
     <!-- Left Sidebar Navigation -->
     <aside class="sidebar">
@@ -128,6 +141,18 @@ const pageTitle = computed(() => {
             <span class="time-label">LIVE IST</span>
             <span class="time-value">{{ currentTime }}</span>
           </div>
+
+          <!-- Theater / Full Screen Wall Toggle (When on /cameras) -->
+          <button 
+            v-if="route.path === '/cameras'"
+            class="header-icon-btn cinema-btn" 
+            :class="{ 'active': isTheaterMode }"
+            @click="isTheaterMode = !isTheaterMode"
+            :title="isTheaterMode ? 'Show Portal Navigation' : 'Hide Navigation & Expand Feeds to Full Screen'"
+          >
+            <span v-if="isTheaterMode">🗗</span>
+            <span v-else>⛶</span>
+          </button>
 
           <!-- Sound Alarm Button -->
           <button 
@@ -476,8 +501,33 @@ const pageTitle = computed(() => {
   color: var(--text-muted);
 }
 
+.cinema-btn.active {
+  background: var(--accent-blue-light);
+  border-color: var(--accent-blue);
+  color: var(--accent-blue);
+}
+
 .page-body {
   flex: 1;
   padding: 1.75rem 2rem;
+}
+
+.portal-layout.cameras-mode .page-body {
+  padding: 0;
+  height: calc(100vh - 64px);
+  overflow: hidden;
+  background: #030712;
+}
+
+.portal-layout.theater-mode .sidebar {
+  display: none;
+}
+
+.portal-layout.theater-mode .top-header {
+  display: none;
+}
+
+.portal-layout.theater-mode .page-body {
+  height: 100vh;
 }
 </style>

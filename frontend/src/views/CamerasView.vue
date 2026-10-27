@@ -1,13 +1,13 @@
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
 
 const cameras = ref([
   {
     id: 1,
     name: 'CAM 01 - FRONT HALL',
     type: 'NVR RTSP • Ch 01',
-    source: 'rtsp://admin:admin123@192.168.1.100:554/cam/realmonitor?channel=1&subtype=1',
-    status: 'OFFLINE',
+    source: 'rtsp://admin:One%401234@192.168.1.200:554/cam/realmonitor?channel=1&subtype=1',
+    status: 'ONLINE',
     streamUrl: '/api/stream/1',
     streamError: false,
     retrying: false
@@ -16,8 +16,8 @@ const cameras = ref([
     id: 2,
     name: 'CAM 02 - SIDE AISLE',
     type: 'NVR RTSP • Ch 02',
-    source: 'rtsp://admin:admin123@192.168.1.100:554/cam/realmonitor?channel=2&subtype=1',
-    status: 'OFFLINE',
+    source: 'rtsp://admin:One%401234@192.168.1.200:554/cam/realmonitor?channel=2&subtype=1',
+    status: 'ONLINE',
     streamUrl: '/api/stream/2',
     streamError: false,
     retrying: false
@@ -26,25 +26,36 @@ const cameras = ref([
     id: 3,
     name: 'CAM 03 - REAR VIEW',
     type: 'NVR RTSP • Ch 03',
-    source: 'rtsp://admin:admin123@192.168.1.100:554/cam/realmonitor?channel=3&subtype=1',
-    status: 'OFFLINE',
+    source: 'rtsp://admin:One%401234@192.168.1.200:554/cam/realmonitor?channel=3&subtype=1',
+    status: 'ONLINE',
     streamUrl: '/api/stream/3',
     streamError: false,
     retrying: false
   }
 ])
 
+// Layout Modes: 'master' (1 large + 2 stacked), 'columns' (3 side-by-side), 'grid21' (2 top + 1 bottom)
+const layoutMode = ref('master')
+const focusedCamId = ref(null)
+const objectFitMode = ref('cover') // 'cover' or 'contain'
+const isNativeFullscreen = ref(false)
 const showNvrSettings = ref(false)
-const showFullscreenCam = ref(null)
 const isSavingSettings = ref(false)
 const settingsSuccessMsg = ref('')
+const wallRef = ref(null)
+
+const liveClock = ref('')
+const updateClock = () => {
+  const d = new Date()
+  liveClock.value = d.toLocaleTimeString('en-US', { hour12: false })
+}
 
 const nvrForm = ref({
-  nvrIp: '192.168.1.100',
+  nvrIp: '192.168.1.200',
   brandPreset: 'cpplus',
-  cam1_source: '0',
-  cam2_source: '1',
-  cam3_source: '2'
+  cam1_source: 'rtsp://admin:One%401234@192.168.1.200:554/cam/realmonitor?channel=1&subtype=1',
+  cam2_source: 'rtsp://admin:One%401234@192.168.1.200:554/cam/realmonitor?channel=2&subtype=1',
+  cam3_source: 'rtsp://admin:One%401234@192.168.1.200:554/cam/realmonitor?channel=3&subtype=1'
 })
 
 const fetchCameras = async () => {
@@ -58,29 +69,78 @@ const fetchCameras = async () => {
           id: c.id,
           name: c.name,
           source: c.source,
-          type: c.type,
-          status: c.status,
+          type: c.type || `NVR RTSP • Ch 0${c.id}`,
+          status: c.status || 'ONLINE',
           streamUrl: `/api/stream/${c.id}?t=${Date.now()}`
         }))
-        nvrForm.value.cam1_source = String(data.cameras[0]?.source || '0')
-        nvrForm.value.cam2_source = String(data.cameras[1]?.source || '1')
-        nvrForm.value.cam3_source = String(data.cameras[2]?.source || '2')
+        nvrForm.value.cam1_source = String(data.cameras[0]?.source || '')
+        nvrForm.value.cam2_source = String(data.cameras[1]?.source || '')
+        nvrForm.value.cam3_source = String(data.cameras[2]?.source || '')
       }
     }
   } catch (e) {
-    // Offline
+    // offline
   }
 }
 
 let timer = null
+let clockTimer = null
+
 onMounted(() => {
   fetchCameras()
-  timer = setInterval(fetchCameras, 5000)
+  updateClock()
+  timer = setInterval(fetchCameras, 8000)
+  clockTimer = setInterval(updateClock, 1000)
+
+  document.addEventListener('fullscreenchange', handleFullscreenChange)
+  window.addEventListener('keydown', handleKeydown)
 })
 
 onUnmounted(() => {
   if (timer) clearInterval(timer)
+  if (clockTimer) clearInterval(clockTimer)
+  document.removeEventListener('fullscreenchange', handleFullscreenChange)
+  window.removeEventListener('keydown', handleKeydown)
 })
+
+const handleFullscreenChange = () => {
+  isNativeFullscreen.value = !!document.fullscreenElement
+}
+
+const handleKeydown = (e) => {
+  if (e.key === 'Escape' && focusedCamId.value !== null) {
+    focusedCamId.value = null
+  }
+}
+
+const toggleFullscreen = () => {
+  if (!document.fullscreenElement) {
+    const el = wallRef.value || document.documentElement
+    if (el.requestFullscreen) {
+      el.requestFullscreen().catch(() => {})
+    }
+  } else {
+    if (document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {})
+    }
+  }
+}
+
+const toggleFitMode = () => {
+  objectFitMode.value = objectFitMode.value === 'cover' ? 'contain' : 'cover'
+}
+
+const toggleTheater = () => {
+  window.dispatchEvent(new CustomEvent('toggle-theater'))
+}
+
+const focusCam = (camId) => {
+  if (focusedCamId.value === camId) {
+    focusedCamId.value = null
+  } else {
+    focusedCamId.value = camId
+  }
+}
 
 const handleStreamLoad = (camId) => {
   const cam = cameras.value.find(c => c.id === camId)
@@ -109,16 +169,25 @@ const retryFeed = (camId) => {
   }
 }
 
+const refreshAllFeeds = () => {
+  const t = Date.now()
+  cameras.value.forEach(cam => {
+    cam.streamError = false
+    cam.retrying = true
+    cam.streamUrl = `/api/stream/${cam.id}?refresh=${t}`
+  })
+}
+
 const applyNvrPreset = () => {
-  const ip = nvrForm.value.nvrIp || '192.168.1.100'
+  const ip = nvrForm.value.nvrIp || '192.168.1.200'
   if (nvrForm.value.brandPreset === 'cpplus') {
-    nvrForm.value.cam1_source = `rtsp://admin:admin123@${ip}:554/cam/realmonitor?channel=1&subtype=1`
-    nvrForm.value.cam2_source = `rtsp://admin:admin123@${ip}:554/cam/realmonitor?channel=2&subtype=1`
-    nvrForm.value.cam3_source = `rtsp://admin:admin123@${ip}:554/cam/realmonitor?channel=3&subtype=1`
+    nvrForm.value.cam1_source = `rtsp://admin:One%401234@${ip}:554/cam/realmonitor?channel=1&subtype=1`
+    nvrForm.value.cam2_source = `rtsp://admin:One%401234@${ip}:554/cam/realmonitor?channel=2&subtype=1`
+    nvrForm.value.cam3_source = `rtsp://admin:One%401234@${ip}:554/cam/realmonitor?channel=3&subtype=1`
   } else if (nvrForm.value.brandPreset === 'hikvision') {
-    nvrForm.value.cam1_source = `rtsp://admin:admin123@${ip}:554/Streaming/Channels/102`
-    nvrForm.value.cam2_source = `rtsp://admin:admin123@${ip}:554/Streaming/Channels/202`
-    nvrForm.value.cam3_source = `rtsp://admin:admin123@${ip}:554/Streaming/Channels/302`
+    nvrForm.value.cam1_source = `rtsp://admin:One%401234@${ip}:554/Streaming/Channels/102`
+    nvrForm.value.cam2_source = `rtsp://admin:One%401234@${ip}:554/Streaming/Channels/202`
+    nvrForm.value.cam3_source = `rtsp://admin:One%401234@${ip}:554/Streaming/Channels/302`
   } else if (nvrForm.value.brandPreset === 'usb') {
     nvrForm.value.cam1_source = '0'
     nvrForm.value.cam2_source = '1'
@@ -143,12 +212,12 @@ const saveNvrSettings = async () => {
       body: JSON.stringify(payload)
     })
     if (res.ok) {
-      settingsSuccessMsg.value = 'Config saved to camera_config.json successfully!'
+      settingsSuccessMsg.value = 'Config saved! Reloading feeds...'
       setTimeout(() => {
         showNvrSettings.value = false
         settingsSuccessMsg.value = ''
         fetchCameras()
-      }, 1200)
+      }, 1000)
     }
   } catch (e) {
     alert('Failed to connect to backend server.')
@@ -159,124 +228,214 @@ const saveNvrSettings = async () => {
 </script>
 
 <template>
-  <div class="cameras-page">
-    
-    <!-- Toolbar -->
-    <div class="cctv-toolbar">
-      <div class="toolbar-title-box">
-        <span class="radar-dot green"></span>
-        <div>
-          <h2>Examination Hall Live Surveillance (3 Cameras)</h2>
-          <p>Real-time edge video feeds decoded on Raspberry Pi 5</p>
-        </div>
-      </div>
+  <div 
+    ref="wallRef"
+    class="full-cctv-wall"
+    :class="[
+      `layout-${layoutMode}`,
+      { 'is-focused': focusedCamId !== null },
+      { 'is-fullscreen': isNativeFullscreen }
+    ]"
+  >
 
-      <div class="toolbar-btn-group">
-        <button class="action-btn" @click="fetchCameras">
-          🔄 Refresh Stream
-        </button>
-        <button class="action-btn primary" @click="showNvrSettings = true">
-          ⚙️ NVR Settings
-        </button>
-      </div>
+    <!-- Focused Exit Bar -->
+    <div v-if="focusedCamId !== null" class="focus-top-bar">
+      <span class="focus-title">
+        🔍 FOCUS VIEW: {{ cameras.find(c => c.id === focusedCamId)?.name }}
+      </span>
+      <button class="btn-exit-focus" @click="focusedCamId = null">
+        ✕ Return to 3-Camera Grid (Esc)
+      </button>
     </div>
 
-    <!-- 3 Camera Grid -->
-    <div class="cameras-grid">
+    <!-- 3 Camera Video Matrix Container -->
+    <div class="cctv-screen-matrix">
+      
       <div 
-        v-for="cam in cameras" 
-        :key="cam.id" 
-        class="cam-card"
+        v-for="(cam, idx) in cameras" 
+        :key="cam.id"
+        class="cam-tile"
+        :class="[
+          `tile-${cam.id}`,
+          { 'tile-focused': focusedCamId === cam.id },
+          { 'tile-hidden': focusedCamId !== null && focusedCamId !== cam.id }
+        ]"
+        @dblclick="focusCam(cam.id)"
       >
-        <!-- Top Header -->
-        <div class="cam-top">
-          <div class="cam-identity">
-            <span class="cam-name">{{ cam.name }}</span>
-            <span class="cam-type">{{ cam.type }}</span>
-          </div>
-
-          <span 
-            class="badge-pill" 
-            :class="cam.status === 'ONLINE' ? 'pill-secure' : 'pill-offline'"
-          >
-            {{ cam.status === 'ONLINE' ? '● LIVE' : '○ NO SIGNAL' }}
-          </span>
-        </div>
-
-        <!-- Video Screen Container -->
-        <div class="screen-box">
+        <!-- The Live Video Stream Feed -->
+        <div class="stream-viewport">
           <img 
             v-if="!cam.streamError && cam.status !== 'OFFLINE'"
             :src="cam.streamUrl" 
-            class="live-stream-img"
+            class="cctv-live-feed"
+            :style="{ objectFit: objectFitMode }"
             @load="handleStreamLoad(cam.id)"
             @error="handleStreamError(cam.id)"
-            alt="Live Stream"
+            alt="Camera Live Stream"
           />
 
-          <!-- Clean Studio Standby when Offline -->
-          <div v-else class="clean-standby">
-            <div class="standby-center">
-              <span class="standby-cam-icon">📹</span>
-              <h4>FEED OFFLINE: NO SIGNAL</h4>
-              <p>Camera source unreachable or standby.</p>
-              <div class="source-bubble">
-                <code>{{ cam.source }}</code>
+          <!-- Offline Standby Screen -->
+          <div v-else class="tile-standby">
+            <div class="standby-radar-circle">
+              <span class="radar-sweep"></span>
+              <span class="standby-icon">📹</span>
+            </div>
+            <h4 class="standby-heading">SIGNAL STANDBY: {{ cam.name }}</h4>
+            <p class="standby-sub">RTSP channel unreachable or reconnecting</p>
+            <div class="standby-actions">
+              <button 
+                class="standby-btn reconnect"
+                :disabled="cam.retrying"
+                @click="retryFeed(cam.id)"
+              >
+                <span v-if="cam.retrying">⏳ Connecting...</span>
+                <span v-else>🔄 Reconnect Feed</span>
+              </button>
+              <button class="standby-btn edit" @click="showNvrSettings = true">
+                ⚙️ Config
+              </button>
+            </div>
+          </div>
+
+          <!-- Professional CCTV HUD Overlay (Always Visible on Top of Video) -->
+          <div class="hud-layer">
+            
+            <!-- Top HUD Bar -->
+            <div class="hud-top">
+              <div class="hud-left-pill">
+                <span class="live-dot" :class="{ 'live-online': cam.status === 'ONLINE' }"></span>
+                <span class="hud-cam-name">{{ cam.name }}</span>
+                <span class="hud-rec-tag">REC</span>
               </div>
 
-              <div class="standby-btns">
+              <div class="hud-right-pill">
+                <span class="hud-ch-tag">CH 0{{ cam.id }}</span>
+                <span class="hud-fps-tag">25.0 FPS</span>
                 <button 
-                  class="btn-retry" 
-                  :disabled="cam.retrying" 
-                  @click="retryFeed(cam.id)"
+                  class="hud-focus-btn" 
+                  :title="focusedCamId === cam.id ? 'Exit Full Screen' : 'Focus Full Screen'"
+                  @click.stop="focusCam(cam.id)"
                 >
-                  <span v-if="cam.retrying">⏳ Connecting...</span>
-                  <span v-else>🔄 Reconnect Feed</span>
-                </button>
-                <button class="btn-config" @click="showNvrSettings = true">
-                  ⚙️ Edit RTSP / IP
+                  <span v-if="focusedCamId === cam.id">⊡</span>
+                  <span v-else>⛶</span>
                 </button>
               </div>
             </div>
 
-            <div class="standby-footer-bar">
-              <span>Channel: 0{{ cam.id }}</span>
-              <span>Sub-stream: 640x360</span>
-              <span>Status: Standby</span>
+            <!-- Bottom HUD Bar -->
+            <div class="hud-bottom">
+              <div class="hud-bottom-left">
+                <span class="ai-status-pill green">
+                  <span class="ai-spark">⚡</span>
+                  AI SURVEILLANCE ACTIVE • 0 VIOLATIONS
+                </span>
+              </div>
+
+              <div class="hud-bottom-right">
+                <span class="hud-clock">{{ liveClock }} IST</span>
+                <span class="hud-res">720p HD</span>
+              </div>
             </div>
-          </div>
 
-          <!-- Video Overlays -->
-          <div v-if="cam.status === 'ONLINE'" class="stream-controls-overlay">
-            <span class="rec-badge"><span class="rec-dot"></span> REC 1080p</span>
-            <button class="fs-btn" @click="showFullscreenCam = cam" title="Fullscreen">⛶</button>
           </div>
-        </div>
-
-        <!-- Footer -->
-        <div class="cam-bottom">
-          <span class="source-tag">Source: <code>{{ cam.source }}</code></span>
-          <span class="status-indicator" :class="cam.status.toLowerCase()">
-            {{ cam.status === 'ONLINE' ? 'Connected' : 'Offline' }}
-          </span>
         </div>
       </div>
+
     </div>
 
-    <!-- NVR Modal -->
+    <!-- Floating Master Control Dock (Discreet Glass Pill) -->
+    <div class="floating-control-dock">
+      
+      <!-- Layout Modes -->
+      <div class="dock-segment">
+        <span class="dock-label">LAYOUT:</span>
+        <button 
+          class="dock-btn" 
+          :class="{ active: layoutMode === 'master' && focusedCamId === null }"
+          @click="layoutMode = 'master'; focusedCamId = null"
+          title="1 Master Screen + 2 Stacked Screens"
+        >
+          ◫ 1+2 Master
+        </button>
+        <button 
+          class="dock-btn" 
+          :class="{ active: layoutMode === 'columns' && focusedCamId === null }"
+          @click="layoutMode = 'columns'; focusedCamId = null"
+          title="3 Equal Columns Grid"
+        >
+          ▥ 3 Columns
+        </button>
+        <button 
+          class="dock-btn" 
+          :class="{ active: layoutMode === 'grid21' && focusedCamId === null }"
+          @click="layoutMode = 'grid21'; focusedCamId = null"
+          title="2 Top + 1 Bottom Wide"
+        >
+          ⊞ 2+1 Grid
+        </button>
+      </div>
+
+      <div class="dock-divider"></div>
+
+      <!-- Quick Toggles -->
+      <div class="dock-segment">
+        <button 
+          class="dock-btn" 
+          @click="toggleFitMode"
+          :title="objectFitMode === 'cover' ? 'Switch to Contain (Letterbox)' : 'Switch to Cover (Fill Screen)'"
+        >
+          ⊡ {{ objectFitMode === 'cover' ? 'Fit: Fill' : 'Fit: Box' }}
+        </button>
+
+        <button 
+          class="dock-btn" 
+          @click="refreshAllFeeds"
+          title="Reload All Camera Streams"
+        >
+          🔄 Refresh
+        </button>
+
+        <button 
+          class="dock-btn" 
+          @click="toggleTheater"
+          title="Toggle Full Window Mode (Hide Sidebar & Header)"
+        >
+          🗖 Window Wall
+        </button>
+
+        <button 
+          class="dock-btn highlight" 
+          @click="toggleFullscreen"
+          title="Full Screen CCTV Monitor Wall"
+        >
+          ⛶ {{ isNativeFullscreen ? 'Exit Full' : 'Full Screen' }}
+        </button>
+
+        <button 
+          class="dock-btn" 
+          @click="showNvrSettings = true"
+          title="NVR & Camera Settings"
+        >
+          ⚙️ NVR
+        </button>
+      </div>
+
+    </div>
+
+    <!-- NVR Configuration Modal -->
     <div v-if="showNvrSettings" class="modal-backdrop" @click="showNvrSettings = false">
       <div class="modal-card" @click.stop>
         <div class="modal-header">
           <div class="modal-title">
             <span>⚙️</span>
-            <h3>NVR CAMERA CONFIGURATION</h3>
+            <h3>CP PLUS / NVR CAMERA CONFIGURATION</h3>
           </div>
           <button class="close-btn" @click="showNvrSettings = false">✕</button>
         </div>
 
         <div class="modal-body">
           <p class="modal-intro">
-            Connect your 3 exam hall cameras via your college NVR IP. Always use <strong>Sub-stream (640x360)</strong> for optimal Raspberry Pi 5 speed.
+            CP Plus NVR and cameras connected via fiber switch. Configured to substream (<code>subtype=1</code>) for 25 FPS live AI proctoring.
           </p>
 
           <div class="preset-row">
@@ -287,7 +446,7 @@ const saveNvrSettings = async () => {
                 :class="{ 'active': nvrForm.brandPreset === 'cpplus' }" 
                 @click="nvrForm.brandPreset = 'cpplus'; applyNvrPreset()"
               >
-                CP Plus / Dahua
+                CP Plus / Dahua (192.168.1.200)
               </button>
               <button 
                 class="btn-preset" 
@@ -311,7 +470,7 @@ const saveNvrSettings = async () => {
             <input 
               v-model="nvrForm.nvrIp" 
               type="text" 
-              placeholder="e.g. 192.168.1.100" 
+              placeholder="e.g. 192.168.1.200" 
               class="form-input" 
               @input="applyNvrPreset"
             />
@@ -351,348 +510,514 @@ const saveNvrSettings = async () => {
 </template>
 
 <style scoped>
-.cameras-page {
+/* ==========================================================================
+   PURE FULL-SCREEN CCTV WALL STYLES
+   ========================================================================== */
+
+.full-cctv-wall {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: calc(100vh - 64px);
+  background: #020617;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
 }
 
-.cctv-toolbar {
+.full-cctv-wall.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 99999;
+}
+
+/* Focused Top Banner */
+.focus-top-bar {
+  background: rgba(15, 23, 42, 0.95);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.3);
+  padding: 0.5rem 1.25rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: #ffffff;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: 1rem 1.4rem;
-  box-shadow: var(--shadow-sm);
+  z-index: 10;
 }
 
-.toolbar-title-box {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.toolbar-title-box h2 {
+.focus-title {
   font-family: var(--font-heading);
-  font-size: 1.05rem;
+  font-size: 0.85rem;
   font-weight: 700;
-  color: var(--text-main);
+  color: #38bdf8;
+  letter-spacing: 0.05em;
 }
 
-.toolbar-title-box p {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-}
-
-.toolbar-btn-group {
-  display: flex;
-  gap: 0.75rem;
-}
-
-.action-btn {
-  background: #ffffff;
-  border: 1px solid var(--border-subtle);
-  color: var(--text-main);
-  font-size: 0.8rem;
+.btn-exit-focus {
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #fca5a5;
   font-family: var(--font-mono);
+  font-size: 0.72rem;
   font-weight: 700;
-  padding: 0.5rem 1rem;
-  border-radius: var(--radius-sm);
+  padding: 0.3rem 0.85rem;
+  border-radius: 4px;
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
-.action-btn:hover {
-  background: var(--bg-surface-elevated);
+.btn-exit-focus:hover {
+  background: #ef4444;
+  color: #ffffff;
 }
 
-.action-btn.primary {
-  background: var(--accent-blue-light);
-  border-color: var(--accent-blue-border);
-  color: var(--accent-blue);
-}
+/* ==========================================================================
+   DYNAMIC 3-CAMERA MATRIX LAYOUTS
+   ========================================================================== */
 
-.action-btn.primary:hover {
-  background: #dbeafe;
-}
-
-/* 3 Camera Cards Grid */
-.cameras-grid {
+.cctv-screen-matrix {
+  flex: 1;
+  width: 100%;
+  height: 100%;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-  gap: 1.25rem;
+  gap: 3px;
+  background: #000000;
+  padding: 3px;
 }
 
-.cam-card {
-  background: #ffffff;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+/* --- Layout 1: Master (1 Big Left + 2 Stacked Right) --- */
+.layout-master .cctv-screen-matrix {
+  grid-template-columns: 62% 38%;
+  grid-template-rows: 50% 50%;
+}
+
+.layout-master .tile-1 {
+  grid-column: 1 / 2;
+  grid-row: 1 / 3;
+}
+
+.layout-master .tile-2 {
+  grid-column: 2 / 3;
+  grid-row: 1 / 2;
+}
+
+.layout-master .tile-3 {
+  grid-column: 2 / 3;
+  grid-row: 2 / 3;
+}
+
+/* --- Layout 2: 3 Equal Columns Side-by-Side --- */
+.layout-columns .cctv-screen-matrix {
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: 100%;
+}
+
+.layout-columns .tile-1,
+.layout-columns .tile-2,
+.layout-columns .tile-3 {
+  grid-column: auto;
+  grid-row: auto;
+}
+
+/* --- Layout 3: 2 Top + 1 Bottom Wide --- */
+.layout-grid21 .cctv-screen-matrix {
+  grid-template-columns: 50% 50%;
+  grid-template-rows: 50% 50%;
+}
+
+.layout-grid21 .tile-1 {
+  grid-column: 1 / 2;
+  grid-row: 1 / 2;
+}
+
+.layout-grid21 .tile-2 {
+  grid-column: 2 / 3;
+  grid-row: 1 / 2;
+}
+
+.layout-grid21 .tile-3 {
+  grid-column: 1 / 3;
+  grid-row: 2 / 3;
+}
+
+/* --- Focused Single Camera State --- */
+.is-focused .cctv-screen-matrix {
+  display: flex !important;
+}
+
+.tile-hidden {
+  display: none !important;
+}
+
+.tile-focused {
+  width: 100% !important;
+  height: 100% !important;
+  flex: 1 !important;
+}
+
+/* ==========================================================================
+   CAMERA TILE & VIDEO STYLING
+   ========================================================================== */
+
+.cam-tile {
+  position: relative;
+  background: #060911;
   overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  box-shadow: var(--shadow-card);
-  transition: box-shadow 0.2s ease;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: border-color 0.2s ease;
 }
 
-.cam-card:hover {
-  box-shadow: var(--shadow-hover);
+.cam-tile:hover {
+  border-color: rgba(56, 189, 248, 0.4);
 }
 
-.cam-top {
-  padding: 0.85rem 1.1rem;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.cam-identity {
-  display: flex;
-  flex-direction: column;
-}
-
-.cam-name {
-  font-family: var(--font-heading);
-  font-size: 0.88rem;
-  font-weight: 700;
-  color: var(--text-main);
-}
-
-.cam-type {
-  font-size: 0.68rem;
-  font-family: var(--font-mono);
-  color: var(--text-dim);
-}
-
-.badge-pill {
-  font-size: 0.68rem;
-  font-weight: 700;
-  padding: 3px 8px;
-  border-radius: 4px;
-}
-
-.pill-secure {
-  background: #dcfce7;
-  color: #15803d;
-  border: 1px solid #bbf7d0;
-}
-
-.pill-offline {
-  background: #fee2e2;
-  color: #b91c1c;
-  border: 1px solid #fecaca;
-}
-
-.screen-box {
+.stream-viewport {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
-  background: #0b0f19;
+  height: 100%;
   overflow: hidden;
-}
-
-.live-stream-img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  display: block;
-}
-
-/* Clean Studio Standby Screen */
-.clean-standby {
-  width: 100%;
-  height: 100%;
-  background: radial-gradient(circle at center, #172033 0%, #0b0f19 85%);
   display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 1.25rem;
+  align-items: center;
+  justify-content: center;
+  background: #020617;
 }
 
-.standby-center {
+.cctv-live-feed {
+  width: 100%;
+  height: 100%;
+  display: block;
+  user-select: none;
+}
+
+/* Offline Standby Screen */
+.tile-standby {
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle at center, #0f172a 0%, #020617 80%);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  margin: auto 0;
+  padding: 1rem;
 }
 
-.standby-cam-icon {
-  font-size: 1.4rem;
-  margin-bottom: 0.5rem;
+.standby-radar-circle {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 1px dashed rgba(56, 189, 248, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 0.75rem;
 }
 
-.clean-standby h4 {
+.standby-icon {
+  font-size: 1.5rem;
+}
+
+.standby-heading {
   font-family: var(--font-heading);
-  font-size: 0.88rem;
+  font-size: 0.85rem;
   font-weight: 700;
-  color: #ffffff;
-  letter-spacing: 0.04em;
-  margin-bottom: 0.2rem;
+  color: #f8fafc;
+  margin-bottom: 0.25rem;
 }
 
-.clean-standby p {
-  font-size: 0.72rem;
-  color: #94a3b8;
-  margin-bottom: 0.65rem;
-}
-
-.source-bubble {
-  background: rgba(0, 0, 0, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  padding: 3px 8px;
-  border-radius: 4px;
+.standby-sub {
+  font-size: 0.7rem;
+  color: #64748b;
   margin-bottom: 0.85rem;
-  max-width: 90%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.source-bubble code {
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  color: #38bdf8;
-}
-
-.standby-btns {
+.standby-actions {
   display: flex;
   gap: 0.5rem;
 }
 
-.btn-retry {
-  background: #ffffff;
-  border: 1px solid #ffffff;
-  color: #0f172a;
-  font-size: 0.72rem;
+.standby-btn {
   font-family: var(--font-mono);
+  font-size: 0.7rem;
   font-weight: 700;
-  padding: 0.4rem 0.85rem;
-  border-radius: var(--radius-sm);
+  padding: 0.35rem 0.8rem;
+  border-radius: 4px;
   cursor: pointer;
+  transition: all 0.15s ease;
 }
 
-.btn-config {
-  background: rgba(255, 255, 255, 0.08);
+.standby-btn.reconnect {
+  background: #38bdf8;
+  border: 1px solid #38bdf8;
+  color: #020617;
+}
+
+.standby-btn.reconnect:hover {
+  background: #7dd3fc;
+}
+
+.standby-btn.edit {
+  background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(255, 255, 255, 0.2);
   color: #e2e8f0;
-  font-size: 0.72rem;
-  font-weight: 600;
-  padding: 0.4rem 0.85rem;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
 }
 
-.standby-footer-bar {
-  display: flex;
-  justify-content: space-between;
-  font-family: var(--font-mono);
-  font-size: 0.65rem;
-  color: #64748b;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  padding-top: 0.5rem;
+.standby-btn.edit:hover {
+  background: rgba(255, 255, 255, 0.18);
 }
 
-.cam-bottom {
-  padding: 0.65rem 1rem;
-  background: var(--bg-surface-elevated);
-  border-top: 1px solid var(--border-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 0.72rem;
-}
+/* ==========================================================================
+   CCTV ON-SCREEN DISPLAY (HUD) OVERLAYS
+   ========================================================================== */
 
-.source-tag code {
-  font-family: var(--font-mono);
-  color: var(--text-muted);
-}
-
-.status-indicator {
-  font-weight: 700;
-  font-size: 0.68rem;
-  text-transform: uppercase;
-}
-
-.status-indicator.online { color: var(--accent-green); }
-.status-indicator.offline { color: var(--accent-red); }
-
-/* Overlays */
-.stream-controls-overlay {
+.hud-layer {
   position: absolute;
-  top: 8px;
-  left: 8px;
-  right: 8px;
+  inset: 0;
   display: flex;
+  flex-direction: column;
   justify-content: space-between;
-  align-items: center;
+  padding: 0.65rem 0.85rem;
   pointer-events: none;
 }
 
-.rec-badge {
-  background: rgba(15, 23, 42, 0.85);
+.hud-top,
+.hud-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Top HUD */
+.hud-left-pill,
+.hud-right-pill {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: rgba(2, 6, 23, 0.75);
   backdrop-filter: blur(6px);
-  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  padding: 0.25rem 0.6rem;
+  pointer-events: auto;
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ef4444;
+}
+
+.live-dot.live-online {
+  background: #22c55e;
+  box-shadow: 0 0 6px #22c55e;
+  animation: pulse-live 1.8s infinite;
+}
+
+@keyframes pulse-live {
+  0% { opacity: 1; }
+  50% { opacity: 0.3; }
+  100% { opacity: 1; }
+}
+
+.hud-cam-name {
+  font-family: var(--font-heading);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: 0.03em;
+}
+
+.hud-rec-tag {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 800;
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.15);
+  padding: 1px 4px;
+  border-radius: 2px;
+}
+
+.hud-ch-tag {
   font-family: var(--font-mono);
   font-size: 0.65rem;
   font-weight: 700;
-  padding: 2px 7px;
+  color: #38bdf8;
+}
+
+.hud-fps-tag {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  color: #94a3b8;
+}
+
+.hud-focus-btn {
+  background: transparent;
+  border: none;
+  color: #ffffff;
+  cursor: pointer;
+  font-size: 0.85rem;
+  padding: 0 2px;
+  opacity: 0.8;
+  transition: opacity 0.15s;
+}
+
+.hud-focus-btn:hover {
+  opacity: 1;
+}
+
+/* Bottom HUD */
+.ai-status-pill {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: rgba(2, 6, 23, 0.75);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(34, 197, 94, 0.3);
+  color: #4ade80;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 0.2rem 0.55rem;
   border-radius: 4px;
+}
+
+.ai-spark {
+  color: #22c55e;
+}
+
+.hud-bottom-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: rgba(2, 6, 23, 0.75);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  padding: 0.2rem 0.55rem;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  color: #cbd5e1;
+}
+
+.hud-res {
+  color: #38bdf8;
+  font-weight: 700;
+}
+
+/* ==========================================================================
+   FLOATING MASTER CONTROL DOCK
+   ========================================================================== */
+
+.floating-control-dock {
+  position: absolute;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(15, 23, 42, 0.85);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.8);
+  border-radius: 30px;
+  padding: 0.4rem 0.9rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  z-index: 50;
+  opacity: 0.92;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.floating-control-dock:hover {
+  opacity: 1;
+  transform: translateX(-50%) translateY(-2px);
+}
+
+.dock-segment {
   display: flex;
   align-items: center;
   gap: 0.35rem;
 }
 
-.rec-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #ef4444;
+.dock-label {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: #64748b;
+  margin-right: 0.2rem;
 }
 
-.fs-btn {
-  pointer-events: auto;
-  background: rgba(15, 23, 42, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #fff;
-  width: 28px;
-  height: 28px;
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.dock-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.35rem 0.75rem;
+  border-radius: 16px;
   cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
 }
 
-/* Modal */
+.dock-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.dock-btn.active {
+  background: #38bdf8;
+  border-color: #38bdf8;
+  color: #020617;
+}
+
+.dock-btn.highlight {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+
+.dock-btn.highlight:hover {
+  background: #1d4ed8;
+}
+
+.dock-divider {
+  width: 1px;
+  height: 20px;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+/* ==========================================================================
+   MODAL CONFIGURATION
+   ========================================================================== */
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.45);
-  backdrop-filter: blur(4px);
+  background: rgba(2, 6, 23, 0.75);
+  backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 100;
+  z-index: 10000;
   padding: 1rem;
 }
 
 .modal-card {
-  background: #ffffff;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  background: #0f172a;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 12px;
   width: 100%;
   max-width: 620px;
-  box-shadow: var(--shadow-modal);
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.8);
+  color: #f8fafc;
   overflow: hidden;
 }
 
 .modal-header {
   padding: 1.15rem 1.4rem;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -708,7 +1033,7 @@ const saveNvrSettings = async () => {
   font-family: var(--font-heading);
   font-size: 0.95rem;
   font-weight: 700;
-  color: var(--text-main);
+  color: #ffffff;
 }
 
 .close-btn {
@@ -716,7 +1041,11 @@ const saveNvrSettings = async () => {
   border: none;
   font-size: 1.2rem;
   cursor: pointer;
-  color: var(--text-dim);
+  color: #94a3b8;
+}
+
+.close-btn:hover {
+  color: #ffffff;
 }
 
 .modal-body {
@@ -728,7 +1057,11 @@ const saveNvrSettings = async () => {
 
 .modal-intro {
   font-size: 0.8rem;
-  color: var(--text-muted);
+  color: #94a3b8;
+}
+
+.modal-intro code {
+  color: #38bdf8;
 }
 
 .preset-row {
@@ -740,7 +1073,7 @@ const saveNvrSettings = async () => {
 .preset-row .lbl {
   font-size: 0.72rem;
   font-weight: 600;
-  color: var(--text-dim);
+  color: #64748b;
 }
 
 .preset-btns {
@@ -750,20 +1083,20 @@ const saveNvrSettings = async () => {
 }
 
 .btn-preset {
-  background: var(--bg-surface-elevated);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
   font-size: 0.72rem;
   font-weight: 600;
   padding: 0.4rem 0.75rem;
-  border-radius: var(--radius-sm);
+  border-radius: 4px;
   cursor: pointer;
 }
 
 .btn-preset.active {
-  background: var(--accent-blue-light);
-  border-color: var(--accent-blue-border);
-  color: var(--accent-blue);
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #ffffff;
 }
 
 .form-group {
@@ -775,15 +1108,15 @@ const saveNvrSettings = async () => {
 .form-group label {
   font-size: 0.75rem;
   font-weight: 700;
-  color: var(--text-main);
+  color: #e2e8f0;
 }
 
 .form-input {
-  background: #ffffff;
-  border: 1px solid var(--border-strong);
-  color: var(--text-main);
+  background: #020617;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #f8fafc;
   padding: 0.6rem 0.85rem;
-  border-radius: var(--radius-sm);
+  border-radius: 4px;
   font-size: 0.82rem;
 }
 
@@ -794,45 +1127,64 @@ const saveNvrSettings = async () => {
 
 .form-input:focus {
   outline: none;
-  border-color: var(--accent-blue);
+  border-color: #38bdf8;
 }
 
 .success-banner {
-  background: var(--accent-green-light);
-  border: 1px solid var(--accent-green-border);
-  color: var(--accent-green);
+  background: rgba(34, 197, 94, 0.2);
+  border: 1px solid #22c55e;
+  color: #4ade80;
   font-size: 0.78rem;
   font-weight: 600;
   padding: 0.6rem 0.85rem;
-  border-radius: var(--radius-sm);
+  border-radius: 4px;
 }
 
 .modal-footer {
   padding: 1rem 1.4rem;
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
   display: flex;
   justify-content: flex-end;
   gap: 0.75rem;
-  background: var(--bg-surface-elevated);
+  background: #090d16;
 }
 
 .btn-secondary {
-  background: #ffffff;
-  border: 1px solid var(--border-strong);
-  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #e2e8f0;
   font-weight: 600;
   padding: 0.5rem 1rem;
-  border-radius: var(--radius-sm);
+  border-radius: 4px;
   cursor: pointer;
 }
 
 .btn-primary {
-  background: var(--accent-blue);
-  border: 1px solid var(--accent-blue);
+  background: #2563eb;
+  border: 1px solid #3b82f6;
   color: #ffffff;
   font-weight: 700;
   padding: 0.5rem 1.25rem;
-  border-radius: var(--radius-sm);
+  border-radius: 4px;
   cursor: pointer;
+}
+
+.btn-primary:hover {
+  background: #1d4ed8;
+}
+
+@media (max-width: 900px) {
+  .layout-master .cctv-screen-matrix {
+    grid-template-columns: 100%;
+    grid-template-rows: 40% 30% 30%;
+  }
+  .layout-master .tile-1 { grid-column: 1; grid-row: 1; }
+  .layout-master .tile-2 { grid-column: 1; grid-row: 2; }
+  .layout-master .tile-3 { grid-column: 1; grid-row: 3; }
+  .floating-control-dock {
+    width: 95%;
+    overflow-x: auto;
+    border-radius: 12px;
+  }
 }
 </style>

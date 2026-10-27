@@ -26,10 +26,10 @@ PALETTE = {
 }
 
 CLASS_THRESHOLDS = {
-    'normal': 0.10,
-    'using phone': 0.16,
-    'spying': 0.20,
-    'prohibited object': 0.16
+    'normal': 0.25,
+    'using phone': 0.45,
+    'spying': 0.45,
+    'prohibited object': 0.40
 }
 
 
@@ -153,20 +153,40 @@ class ThreadedCamera:
 
 class IncidentManager:
     """Handles alert logging, cooldowns, and snapshot saving for evidence."""
-    def __init__(self, incident_dir="incidents", cooldown_sec=3.0):
+    def __init__(self, incident_dir="incidents", cooldown_sec=25.0, min_conf=0.40, enabled=True):
         self.incident_dir = incident_dir
         self.cooldown_sec = cooldown_sec
+        self.min_conf = min_conf
+        self.enabled = enabled
         self.last_alert_time = {}
+        self.detection_history = {}
         self.recent_events = []
         os.makedirs(self.incident_dir, exist_ok=True)
 
-    def log_incident(self, cam_name, violation_name, conf, frame):
+    def log_incident(self, cam_name, violation_name, conf, frame, bbox=None):
+        if not self.enabled:
+            return
+
+        # Do not save snapshots for low-confidence or ambiguous detections
+        if conf < self.min_conf:
+            return
+
         now = time.time()
         key = f"{cam_name}_{violation_name}"
         
-        # Check cooldown to prevent duplicate flood
+        # Check cooldown to prevent duplicate flood (at least cooldown_sec seconds)
         if now - self.last_alert_time.get(key, 0) < self.cooldown_sec:
             return
+
+        # Temporal confirmation: require sustained violation across at least 2 consecutive detections
+        # within 2.5 seconds before burning a screenshot to disk
+        hist = self.detection_history.setdefault(key, [])
+        hist.append(now)
+        hist = [t for t in hist if now - t <= 2.5]
+        self.detection_history[key] = hist
+
+        if len(hist) < 2:
+            return  # Must be confirmed across 2 detections to avoid single-frame glitch
 
         self.last_alert_time[key] = now
         timestamp_str = datetime.now().strftime("%H:%M:%S")
@@ -182,11 +202,24 @@ class IncidentManager:
         if len(self.recent_events) > 8:
             self.recent_events.pop()
 
+        # Annotate evidence frame with clear bounding box and banner
+        evidence_frame = frame.copy()
+        if bbox:
+            bx1, by1, bx2, by2 = bbox
+            box_color = PALETTE.get(violation_name, (40, 40, 245))
+            cv2.rectangle(evidence_frame, (bx1, by1), (bx2, by2), box_color, 2)
+            lbl = f"{violation_name.upper()} {int(conf * 100)}%"
+            cv2.putText(evidence_frame, lbl, (bx1, max(20, by1 - 6)),
+                        cv2.FONT_HERSHEY_DUPLEX, 0.5, box_color, 1, cv2.LINE_AA)
+        
+        cv2.putText(evidence_frame, f"[EVIDENCE] {cam_name} | {violation_name.upper()} ({int(conf * 100)}%) | {timestamp_str}",
+                    (10, 25), cv2.FONT_HERSHEY_DUPLEX, 0.5, (0, 220, 255), 1, cv2.LINE_AA)
+
         # Save snapshot asynchronously
         filename = f"{cam_name.replace(' ', '_')}_{violation_name.replace(' ', '_')}_{date_str}.jpg"
         save_path = os.path.join(self.incident_dir, filename)
-        threading.Thread(target=cv2.imwrite, args=(save_path, frame), daemon=True).start()
-        print(f"\a[ALERT] {timestamp_str} | {cam_name} | {violation_name.upper()} ({int(conf * 100)}%) -> Saved {filename}")
+        threading.Thread(target=cv2.imwrite, args=(save_path, evidence_frame), daemon=True).start()
+        print(f"\a[ALERT] {timestamp_str} | {cam_name} | {violation_name.upper()} ({int(conf * 100)}%) -> Saved proof: {filename}")
 
 
 class MultiCameraEngine:
@@ -230,7 +263,9 @@ class MultiCameraEngine:
         
         self.incident_mgr = IncidentManager(
             incident_dir=os.path.join(self.base_dir, self.config.get("incident_dir", "incidents")),
-            cooldown_sec=self.config.get("incident_cooldown_sec", 3.0)
+            cooldown_sec=self.config.get("incident_cooldown_sec", 25.0),
+            min_conf=self.config.get("min_incident_conf", 0.40),
+            enabled=self.config.get("save_incidents", True)
         )
         
         # Setup cameras
@@ -301,7 +336,7 @@ class MultiCameraEngine:
                     results = self.model.predict(
                         source=frame,
                         imgsz=self.imgsz,
-                        conf=0.10,
+                        conf=self.config.get("conf_threshold", 0.30),
                         iou=0.60,
                         agnostic_nms=False,
                         verbose=False
@@ -319,7 +354,7 @@ class MultiCameraEngine:
                         cname = self.model_names[cls_id]
                         
                         # Apply custom threshold
-                        if conf < CLASS_THRESHOLDS.get(cname, 0.20):
+                        if conf < CLASS_THRESHOLDS.get(cname, 0.40):
                             continue
                             
                         x1, y1, x2, y2 = map(int, b.xyxy[0].tolist())
@@ -328,7 +363,7 @@ class MultiCameraEngine:
                         
                         # Trigger incident alert for violations
                         if cname != 'normal':
-                            self.incident_mgr.log_incident(cam.name, cname, conf, frame)
+                            self.incident_mgr.log_incident(cam.name, cname, conf, frame, (x1, y1, x2, y2))
 
                     self.latest_detections[target_idx] = boxes_data
                     self.latest_stats[target_idx] = stats

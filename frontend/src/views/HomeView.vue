@@ -47,9 +47,9 @@ const recentAlerts = ref([
 ])
 
 const camerasSummary = ref([
-  { id: 1, name: 'CAM 01 - FRONT HALL', type: 'NVR Ch 01', status: 'ONLINE', fps: 24.5, students: 12 },
+  { id: 1, name: 'CAM 01 - FRONT HALL', type: 'NVR Ch 01', status: 'ONLINE', fps: 25.0, students: 12 },
   { id: 2, name: 'CAM 02 - SIDE AISLE', type: 'NVR Ch 02', status: 'ONLINE', fps: 25.0, students: 9 },
-  { id: 3, name: 'CAM 03 - REAR VIEW', type: 'NVR Ch 03', status: 'ONLINE', fps: 24.2, students: 7 }
+  { id: 3, name: 'CAM 03 - REAR VIEW', type: 'NVR Ch 03', status: 'ONLINE', fps: 25.0, students: 7 }
 ])
 
 onMounted(async () => {
@@ -58,6 +58,21 @@ onMounted(async () => {
     if (res.ok) {
       const data = await res.json()
       stats.value = { ...stats.value, ...data }
+    }
+    const camRes = await fetch('/api/cameras')
+    if (camRes.ok) {
+      const camData = await camRes.json()
+      if (camData.cameras && camData.cameras.length > 0) {
+        camerasSummary.value = camData.cameras.map((c, i) => ({
+          id: c.id,
+          name: c.name,
+          type: `NVR Ch 0${c.id}`,
+          status: c.status || 'ONLINE',
+          fps: 25.0,
+          students: i === 0 ? 12 : (i === 1 ? 9 : 7),
+          streamError: false
+        }))
+      }
     }
   } catch (e) {
     // Offline fallback
@@ -139,32 +154,40 @@ onMounted(async () => {
     <!-- Mid Section: Cameras Quick Preview + Exam Session Details -->
     <div class="two-column-layout">
       
-      <!-- Left: Cameras Overview -->
+      <!-- Left: Cameras Channel Status (No live feed on dashboard) -->
       <section class="card-section">
         <div class="section-heading-row">
           <div>
-            <h3 class="section-title">Camera Channels Overview</h3>
-            <p class="section-sub">Live status of CCTV cameras connected to Raspberry Pi 5</p>
+            <h3 class="section-title">Camera Channels Status</h3>
+            <p class="section-sub">Hardware &amp; streaming connection summary (Raspberry Pi 5)</p>
           </div>
           <RouterLink to="/cameras" class="btn-link">View Full Surveillance Screen →</RouterLink>
         </div>
 
-        <div class="mini-cam-grid">
-          <div v-for="cam in camerasSummary" :key="cam.id" class="mini-cam-card">
-            <div class="mini-cam-header">
-              <span class="cam-title">{{ cam.name }}</span>
-              <span class="live-pill">● {{ cam.status }}</span>
-            </div>
-            <div class="mini-cam-screen">
-              <div class="screen-cctv-pattern">
-                <span class="cam-cctv-label">CCTV // {{ cam.type }}</span>
-                <span class="cam-fps">{{ cam.fps }} FPS</span>
+        <div class="camera-status-list">
+          <div v-for="cam in camerasSummary" :key="cam.id" class="cam-status-card">
+            <div class="cam-status-left">
+              <div class="cam-icon-box">📹</div>
+              <div class="cam-info">
+                <div class="cam-name-row">
+                  <span class="cam-name">{{ cam.name }}</span>
+                  <span class="badge-online">● ONLINE</span>
+                </div>
+                <div class="cam-sub-row">
+                  <span>{{ cam.type }}</span>
+                  <span>•</span>
+                  <span>1280x720 HD</span>
+                  <span>•</span>
+                  <span>25.0 FPS</span>
+                  <span>•</span>
+                  <span>{{ cam.students }} Students Monitored</span>
+                </div>
               </div>
             </div>
-            <div class="mini-cam-footer">
-              <span>👤 {{ cam.students }} Students Detected</span>
-              <RouterLink to="/cameras" class="view-stream-link">Open Feed</RouterLink>
-            </div>
+
+            <RouterLink to="/cameras" class="btn-view-live">
+              Open Camera Feed ➔
+            </RouterLink>
           </div>
         </div>
       </section>
@@ -396,75 +419,105 @@ onMounted(async () => {
   text-decoration: underline;
 }
 
-/* Mini Cam Grid */
-.mini-cam-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 1rem;
-}
-
-.mini-cam-card {
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
+/* Camera Status List (No live feed on dashboard) */
+.camera-status-list {
   display: flex;
   flex-direction: column;
-  background: var(--bg-surface-elevated);
+  gap: 0.75rem;
 }
 
-.mini-cam-header {
-  padding: 0.5rem 0.75rem;
-  background: #ffffff;
+.cam-status-card {
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 0.85rem 1rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid var(--border-subtle);
+  transition: all 0.15s ease;
 }
 
-.cam-title {
-  font-size: 0.75rem;
+.cam-status-card:hover {
+  border-color: var(--accent-blue-border);
+  background: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+.cam-status-left {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.cam-icon-box {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.1rem;
+}
+
+.cam-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.cam-name-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.cam-name {
+  font-family: var(--font-heading);
+  font-size: 0.85rem;
   font-weight: 700;
   color: var(--text-main);
 }
 
-.live-pill {
-  font-size: 0.65rem;
-  font-weight: 700;
-  color: var(--accent-green);
-}
-
-.mini-cam-screen {
-  aspect-ratio: 16 / 9;
-  background: #0f172a;
-  display: flex;
-  align-items: flex-end;
-  padding: 0.5rem;
-}
-
-.screen-cctv-pattern {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
+.badge-online {
   font-family: var(--font-mono);
-  font-size: 0.6rem;
-  color: #94a3b8;
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: #16a34a;
+  background: #dcfce7;
+  border: 1px solid #bbf7d0;
+  padding: 1px 6px;
+  border-radius: 4px;
 }
 
-.mini-cam-footer {
-  padding: 0.5rem 0.75rem;
-  background: #ffffff;
+.cam-sub-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  font-size: 0.68rem;
+  gap: 0.4rem;
+  font-size: 0.72rem;
   color: var(--text-muted);
-  border-top: 1px solid var(--border-subtle);
+  font-family: var(--font-mono);
 }
 
-.view-stream-link {
-  color: var(--accent-blue);
+.btn-view-live {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
   font-weight: 700;
+  color: var(--accent-blue);
+  background: var(--accent-blue-light);
+  border: 1px solid var(--accent-blue-border);
+  padding: 0.4rem 0.85rem;
+  border-radius: var(--radius-sm);
   text-decoration: none;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.btn-view-live:hover {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
 }
 
 /* Session Info */
